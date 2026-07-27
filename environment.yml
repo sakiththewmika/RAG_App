@@ -1,0 +1,16 @@
+name: multimodal-rag
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - psycopg2-binary          # Compiled database driver for PostgreSQL
+  - pillow                   # High-performance image processing library
+  - requests                 # Handling Hugging Face Inference API calls
+  - python-dotenv            # Automatically manages keys inside your .env file
+  - pip
+  - pip:
+    - chromadb==0.6.3        # Lightweight Docker-compatible client wrapper
+    - langchain-core>=0.3.0  # Core LangChain schema architectures
+    - langchain-community    # Third-party integrations for LangChain
+    - langchain-groq         # To easily pipe your retrieved data into Groq LLMs

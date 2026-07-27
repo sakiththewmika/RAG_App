@@ -1,0 +1,35 @@
+services:
+  # ChromaDB: For your multi-modal/multi-source vector embeddings
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: chromadb
+    ports:
+      - "8000:8000"
+    environment:
+      - IS_PERSISTENT=TRUE
+      - ANONYMIZED_TELEMETRY=FALSE
+    volumes:
+      - ./data/chroma_data:/chroma/chroma
+    restart: unless-stopped
+    networks:
+      - rag_network
+
+  # PostgreSQL: For structured data, document metadata, or pgvector
+  postgres:
+    image: postgres:18-alpine
+    container_name: postgres_db
+    ports:
+      - "5435:5432"
+    environment:
+      - POSTGRES_USER=user
+      - POSTGRES_PASSWORD=user
+      - POSTGRES_DB=rag_db
+    volumes:
+      - ./data/postgres_data:/var/lib/postgresql
+    restart: unless-stopped
+    networks:
+      - rag_network
+
+networks:
+  rag_network:
+    driver: bridge
