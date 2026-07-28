@@ -1,114 +1,299 @@
 import os
-import psycopg2 
+from dataclasses import asdict
+from typing import Any, Dict, List, Optional, Tuple, Union
+
+import psycopg2
+from psycopg2 import extensions
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
+
+from src.models.entities import Attraction, Waterfall
 
 # Load environment variables from .env
 load_dotenv()
 
-def get_db_connection():
-    """
-    Establishes and returns a connection to the PostgreSQL database.
-    """
-    # 1. Fetch values and ensure port is an integer
-    db_host = os.getenv("DB_HOST", "localhost")
-    db_port = int(os.getenv("DB_PORT", 5435))
-    db_name = os.getenv("DB_NAME")
-    db_user = os.getenv("DB_USER")
-    db_password = os.getenv("DB_PASSWORD")
 
-    # Quick check to ensure variables aren't empty
-    if not all([db_name, db_user, db_password]):
-        raise ValueError("Missing database configuration! Check your .env file.")
+class PostgreClient:
+    """A PostgreSQL client that manages database connections and entity persistence."""
 
-    try:
-        connection = psycopg2.connect(
-            host=db_host,
-            port=db_port,
-            database=db_name,
-            user=db_user,
-            password=db_password,
-            connect_timeout=5  # Times out after 5 seconds instead of hanging
+    def __init__(
+        self,
+        host: Optional[str] = None,
+        port: Optional[int] = None,
+        database: Optional[str] = None,
+        user: Optional[str] = None,
+        password: Optional[str] = None,
+        connect_timeout: int = 5,
+    ):
+        self.host = host or os.getenv("DB_HOST", "localhost")
+        self.port = int(port or os.getenv("DB_PORT", 5435))
+        self.database = database or os.getenv("DB_NAME")
+        self.user = user or os.getenv("DB_USER")
+        self.password = password or os.getenv("DB_PASSWORD")
+        self.connect_timeout = connect_timeout
+        self.connection: Optional[extensions.connection] = None
+
+        self._validate_config()
+
+    def _validate_config(self) -> None:
+        if not all([self.database, self.user, self.password]):
+            raise ValueError(
+                "Missing database configuration. Ensure DB_NAME, DB_USER, and DB_PASSWORD are set."
+            )
+
+    def connect(self) -> extensions.connection:
+        """Open a database connection if not already connected."""
+        if self.connection and self.connection.closed == 0:
+            return self.connection
+
+        self.connection = psycopg2.connect(
+            host=self.host,
+            port=self.port,
+            database=self.database,
+            user=self.user,
+            password=self.password,
+            connect_timeout=self.connect_timeout,
         )
-        return connection
-    except Exception as error:
-        print(f"Connection error details: {error}")
-        raise error
+        return self.connection
 
-def execute_query(query: str, params: tuple = None) -> list[dict]:
-    conn = get_db_connection()
-    try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cursor:
-            cursor.execute(query, params)
-            results = cursor.fetchall()
-            return results
-    except Exception as error:
-        print(f"Query Execution Error: {error}")
-        return []
-    finally:
-        conn.close()
+    def close(self) -> None:
+        """Close the active database connection."""
+        if self.connection and self.connection.closed == 0:
+            self.connection.close()
+        self.connection = None
 
-def execute_write(query: str, params: tuple = None) -> bool:
-    conn = get_db_connection()
-    try:
-        with conn.cursor() as cursor:
-            cursor.execute(query, params)
-            conn.commit()
+    def __enter__(self) -> "PostgreClient":
+        self.connect()
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback) -> None:
+        self.close()
+
+    def execute_query(
+        self, query: str, params: Optional[Tuple[Any, ...]] = None
+    ) -> List[Dict[str, Any]]:
+        """Execute a read-only SQL query and return the results as dictionaries."""
+        connection = self.connect()
+        try:
+            with connection.cursor(cursor_factory=RealDictCursor) as cursor:
+                cursor.execute(query, params)
+                return cursor.fetchall()
+        except Exception as error:
+            print(f"Query Execution Error: {error}")
+            return []
+
+    def execute_write(self, query: str, params: Optional[Tuple[Any, ...]] = None) -> bool:
+        """Execute a write SQL query and commit the transaction."""
+        connection = self.connect()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(query, params)
+            connection.commit()
             return True
-    except Exception as error:
-        conn.rollback()
-        print(f"Transaction failed, rolled back: {error}")
-        return False
-    finally:
-        conn.close()
+        except Exception as error:
+            connection.rollback()
+            print(f"Transaction failed, rolled back: {error}")
+            return False
+
+    def create_tables(self) -> bool:
+        """Create attraction and waterfall tables if they do not already exist."""
+        create_attractions_table = """
+        CREATE TABLE IF NOT EXISTS attractions (
+            id SERIAL PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            ticket_price NUMERIC(10, 2) DEFAULT 0.00,
+            open_from TIME,
+            open_to TIME,
+            district VARCHAR(255),
+            province VARCHAR(255),
+            category VARCHAR(50) NOT NULL DEFAULT 'attraction'
+        );
+        """
+
+        create_waterfalls_table = """
+        CREATE TABLE IF NOT EXISTS waterfalls (
+            id INT PRIMARY KEY,
+            height NUMERIC(6, 2) NOT NULL,
+            safe_for_swimming BOOLEAN DEFAULT FALSE,
+            trekking_difficulty VARCHAR(50) DEFAULT 'Easy',
+            CONSTRAINT fk_attraction
+                FOREIGN KEY (id)
+                REFERENCES attractions(id)
+                ON DELETE CASCADE
+        );
+        """
+
+        try:
+            self.execute_write(create_attractions_table)
+            self.execute_write(create_waterfalls_table)
+            return True
+        except Exception as error:
+            print(f"Error creating tables: {error}")
+            return False
+
+    def insert_attraction(self, attraction: Attraction) -> Optional[int]:
+        """Insert an attraction and return its generated id."""
+        attraction_query = """
+        INSERT INTO attractions (
+            name,
+            ticket_price,
+            open_from,
+            open_to,
+            district,
+            province,
+            category
+        ) VALUES (%s, %s, %s, %s, %s, %s, %s)
+        RETURNING id;
+        """
+
+        params = (
+            attraction.name,
+            attraction.ticket_price,
+            attraction.open_from,
+            attraction.open_to,
+            attraction.district,
+            attraction.province,
+            attraction.category,
+        )
+
+        rows = self.execute_query(attraction_query, params)
+        if not rows:
+            return None
+
+        attraction.id = rows[0]["id"]
+        return attraction.id
+
+    def insert_waterfall(self, waterfall: Waterfall) -> Optional[int]:
+        """Insert a waterfall and its base attraction record."""
+        waterfall.category = "waterfall"
+        attraction_id = waterfall.id or self.insert_attraction(waterfall)
+        if attraction_id is None:
+            return None
+
+        waterfall.id = attraction_id
+
+        waterfall_query = """
+        INSERT INTO waterfalls (
+            id,
+            height,
+            safe_for_swimming,
+            trekking_difficulty
+        ) VALUES (%s, %s, %s, %s)
+        ON CONFLICT (id) DO UPDATE SET
+            height = EXCLUDED.height,
+            safe_for_swimming = EXCLUDED.safe_for_swimming,
+            trekking_difficulty = EXCLUDED.trekking_difficulty;
+        """
+
+        params = (
+            attraction_id,
+            waterfall.height,
+            waterfall.safe_for_swimming,
+            waterfall.trekking_difficulty,
+        )
+
+        return attraction_id if self.execute_write(waterfall_query, params) else None
+
+    def save(self, attraction: Attraction) -> Optional[int]:
+        """Save an Attraction or Waterfall entity to the database."""
+        if isinstance(attraction, Waterfall):
+            return self.insert_waterfall(attraction)
+        return self.insert_attraction(attraction)
+
+    def fetch_attraction(self, attraction_id: int) -> Optional[Union[Attraction, Waterfall]]:
+        """Fetch a single attraction, returning the concrete entity type."""
+        query = """
+        SELECT *
+        FROM attractions
+        WHERE id = %s;
+        """
+        results = self.execute_query(query, (attraction_id,))
+        if not results:
+            return None
+
+        row = results[0]
+        if row.get("category") == "waterfall":
+            return self.fetch_waterfall(attraction_id)
+
+        return Attraction(
+            id=row["id"],
+            name=row["name"],
+            ticket_price=float(row["ticket_price"] or 0),
+            open_from=row["open_from"],
+            open_to=row["open_to"],
+            district=row.get("district"),
+            province=row.get("province"),
+            category=row.get("category", "attraction"),
+        )
+
+    def fetch_waterfall(self, attraction_id: int) -> Optional[Waterfall]:
+        """Fetch a waterfall entity by id, including waterfall-specific fields."""
+        query = """
+        SELECT a.*, w.height, w.safe_for_swimming, w.trekking_difficulty
+        FROM attractions AS a
+        JOIN waterfalls AS w ON a.id = w.id
+        WHERE a.id = %s;
+        """
+        results = self.execute_query(query, (attraction_id,))
+        if not results:
+            return None
+
+        row = results[0]
+        return Waterfall(
+            id=row["id"],
+            name=row["name"],
+            ticket_price=float(row["ticket_price"] or 0),
+            open_from=row["open_from"],
+            open_to=row["open_to"],
+            district=row.get("district"),
+            province=row.get("province"),
+            height=float(row["height"] or 0),
+            safe_for_swimming=row.get("safe_for_swimming", False),
+            trekking_difficulty=row.get("trekking_difficulty", "Easy"),
+        )
+
+    def fetch_all_attractions(self) -> List[Union[Attraction, Waterfall]]:
+        """Fetch all attractions and hydrate their entity classes."""
+        query = "SELECT * FROM attractions;"
+        rows = self.execute_query(query)
+        results: List[Union[Attraction, Waterfall]] = []
+
+        for row in rows:
+            if row.get("category") == "waterfall":
+                waterfall = self.fetch_waterfall(row["id"])
+                if waterfall:
+                    results.append(waterfall)
+                else:
+                    results.append(
+                        Attraction(
+                            id=row["id"],
+                            name=row["name"],
+                            ticket_price=float(row["ticket_price"] or 0),
+                            open_from=row["open_from"],
+                            open_to=row["open_to"],
+                            district=row.get("district"),
+                            province=row.get("province"),
+                            category=row.get("category", "waterfall"),
+                        )
+                    )
+            else:
+                results.append(
+                    Attraction(
+                        id=row["id"],
+                        name=row["name"],
+                        ticket_price=float(row["ticket_price"] or 0),
+                        open_from=row["open_from"],
+                        open_to=row["open_to"],
+                        district=row.get("district"),
+                        province=row.get("province"),
+                        category=row.get("category", "attraction"),
+                    )
+                )
+
+        return results
 
 
-def create_tables() -> bool:
-    """
-    Creates the attractions and waterfalls tables using the shared query helpers.
-    """
-    check_tables_query = """
-    SELECT EXISTS (
-        SELECT 1
-        FROM information_schema.tables
-        WHERE table_schema = 'public'
-          AND table_name IN ('attractions', 'waterfalls')
-    ) AS tables_exist;
-    """
-
-    create_attractions_table = """
-    CREATE TABLE IF NOT EXISTS attractions (
-        id SERIAL PRIMARY KEY,
-        name VARCHAR(255) NOT NULL,
-        ticket_price NUMERIC(10, 2) DEFAULT 0.00,
-        open_from TIME,
-        open_to TIME
-    );
-    """
-
-    create_waterfalls_table = """
-    CREATE TABLE IF NOT EXISTS waterfalls (
-        id INT PRIMARY KEY,
-        height NUMERIC(6, 2) NOT NULL,
-        CONSTRAINT fk_attraction
-            FOREIGN KEY (id)
-            REFERENCES attractions(id)
-            ON DELETE CASCADE
-    );
-    """
-
-    print("Connecting to database to create tables...")
-
-    try:
-        # existing_tables = execute_query(check_tables_query)
-        # if existing_tables and existing_tables[0].get("tables_exist"):
-        #     print("'attractions' and 'waterfalls' tables already exist.")
-        #     return True
-        execute_write(create_attractions_table)
-        execute_write(create_waterfalls_table)
-        print("Successfully created 'attractions' and 'waterfalls' tables!")
-        return True
-    except Exception as error:
-        print(f"Error creating tables: {error}")
-        return False
+def get_default_client() -> PostgreClient:
+    """Create a PostgreClient using environment variables."""
+    return PostgreClient()
 
