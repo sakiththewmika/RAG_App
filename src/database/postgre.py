@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 import psycopg2
 from psycopg2 import extensions
 from psycopg2.extras import RealDictCursor
+from src.models.entities import Attraction, Waterfall
 from dotenv import load_dotenv
 
 # Load environment variables from .env
@@ -162,11 +163,7 @@ class PostgreManager:
     def insert_waterfall(self, waterfall: Waterfall) -> Optional[int]:
         """Insert a waterfall and its base attraction record."""
         waterfall.category = "waterfall"
-        attraction_id = waterfall.id or self.insert_attraction(waterfall)
-        if attraction_id is None:
-            return None
-
-        waterfall.id = attraction_id
+        waterfall.id  = self.insert_attraction(waterfall)
 
         waterfall_query = """
         INSERT INTO waterfalls (
@@ -182,13 +179,13 @@ class PostgreManager:
         """
 
         params = (
-            attraction_id,
+            waterfall.id,
             waterfall.height,
             waterfall.safe_for_swimming,
             waterfall.trekking_difficulty,
         )
 
-        return attraction_id if self.execute_write(waterfall_query, params) else None
+        return waterfall.id if self.execute_write(waterfall_query, params) else None
 
     def save(self, attraction: Attraction) -> Optional[int]:
         """Save an Attraction or Waterfall entity to the database."""

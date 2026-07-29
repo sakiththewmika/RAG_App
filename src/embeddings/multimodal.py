@@ -2,7 +2,9 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 from transformers import CLIPModel, CLIPProcessor, AutoTokenizer, AutoModel
+import dotenv
 
+dotenv.load_dotenv()  # Load environment variables from .env file
 
 class MultimodalEmbeddings:
     def __init__(self):
