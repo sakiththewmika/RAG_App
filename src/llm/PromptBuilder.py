@@ -62,10 +62,14 @@ class PromptBuilder:
             for img in images:
                 image_payload = self._format_image_payload(img.image_path)
                 if image_payload:
+                    # Changed "type": "image" -> "type": "image_url" for LangChain/OpenAI standard
                     self.content_blocks.append({
-                        "type": "image",
-                        "image_url": image_payload,
-                        "alt_text": f"Representative photo for '{attraction_name}'"
+                        "type": "image_url",
+                        "image_url": image_payload
+                    })
+                    self.content_blocks.append({
+                        "type": "text",
+                        "text": f"^(Representative photo for '{attraction_name}')\n"
                     })
         return self
 
@@ -91,6 +95,9 @@ class PromptBuilder:
         The 'Director' method that orchestrates the building process.
         """
         # self.start_context_section()
+
+        # Reset state on every new query execution
+        self.content_blocks = []
 
         # Iterate through the multiple results (e.g., multiple waterfalls)
         for idx, item in enumerate(retrieved_data, 1):
