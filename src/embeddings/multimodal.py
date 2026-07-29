@@ -84,3 +84,26 @@ class MultimodalEmbeddings:
         embedding = embedding / embedding.norm(dim=-1, keepdim=True)
         
         return embedding.squeeze().cpu().tolist()
+
+    def embed_text_for_image_search(self, text: str) -> List[float]:
+        """
+        Embeds short search queries (under 77 tokens) meant to find images.
+        Returns a 512-dimensional vector to match the image database.
+        """
+        inputs = self.clip_processor(
+            text=text,
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=77
+        )
+
+        inputs = {k: v.to(self.device) for k, v in inputs.items()}
+
+        with torch.no_grad():
+            outputs = self.clip_model.text_model(**inputs, return_dict=True)
+            embedding = self.clip_model.text_projection(outputs.pooler_output)
+
+        embedding = embedding / embedding.norm(dim=-1, keepdim=True)
+        
+        return embedding.squeeze().cpu().tolist()
