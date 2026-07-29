@@ -11,6 +11,7 @@ dependencies:
   - pip
   - pip:
     - chromadb==0.6.3        # Lightweight Docker-compatible client wrapper
+    - qdrant-client==1.2.0      # Python client for Qdrant vector database
     - langchain-core>=0.3.0  # Core LangChain schema architectures
     - langchain-community    # Third-party integrations for LangChain
     - langchain-groq         # To easily pipe your retrieved data into Groq LLMs
