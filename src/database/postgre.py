@@ -1,5 +1,4 @@
 import os
-from dataclasses import asdict
 from typing import Any, Dict, List, Optional, Tuple, Union
 
 import psycopg2
@@ -7,12 +6,10 @@ from psycopg2 import extensions
 from psycopg2.extras import RealDictCursor
 from dotenv import load_dotenv
 
-from src.models.entities import Attraction, Waterfall
-
 # Load environment variables from .env
 load_dotenv()
 
-class PostgreClient:
+class PostgreManager:
     """A PostgreSQL client that manages database connections and entity persistence."""
 
     def __init__(
@@ -61,7 +58,7 @@ class PostgreClient:
             self.connection.close()
         self.connection = None
 
-    def __enter__(self) -> "PostgreClient":
+    def __enter__(self) -> "PostgreManager":
         self.connect()
         return self
 
@@ -199,7 +196,45 @@ class PostgreClient:
             return self.insert_waterfall(attraction)
         return self.insert_attraction(attraction)
 
-def get_default_client() -> PostgreClient:
-    """Create a PostgreClient using environment variables."""
-    return PostgreClient()
+    def fetch_dynamic_sql_metadata(self, hits_by_category: Dict[str, List[int]]) -> Dict[int, Dict[str, Any]]:
+        """Dynamically joins the correct child table depending on the category."""
+        category_tables = {
+            "waterfall": "waterfalls",
+            "beach": "beaches",
+            "national_park": "national_parks"
+        }
+        
+        hydrated_results = {}
+        
+        for category, ids in hits_by_category.items():
+            if not ids:
+                continue
+                
+            child_table = category_tables.get(category)
+            
+            # Avoid duplicate 'id' columns in RealDictCursor by explicitly naming parent columns
+            if child_table:
+                # Security whitelist check before injecting string
+                if child_table not in category_tables.values():
+                    continue
+                
+                query = f"""
+                SELECT a.id, a.name, a.ticket_price, a.open_from, a.open_to, a.district, a.province, a.category, c.*
+                FROM attractions a
+                LEFT JOIN {child_table} c ON a.id = c.id
+                WHERE a.id IN %s;
+                """
+            else:
+                query = "SELECT * FROM attractions WHERE id IN %s;"
+                
+            # Leverage internal safely managed execute_query method
+            rows = self.execute_query(query, (tuple(ids),))
+            for row in rows:
+                hydrated_results[row["id"]] = dict(row)
+                
+        return hydrated_results
+
+def get_default_client() -> PostgreManager:
+    """Create a PostgreManager using environment variables."""
+    return PostgreManager()
 
