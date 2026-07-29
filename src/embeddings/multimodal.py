@@ -85,7 +85,7 @@ class MultimodalEmbeddings:
         
         return embedding.squeeze().cpu().tolist()
 
-    def embed_text_for_image_search(self, text: str) -> List[float]:
+    def embed_text_for_image_search(self, text: str) -> list[float]:
         """
         Embeds short search queries (under 77 tokens) meant to find images.
         Returns a 512-dimensional vector to match the image database.
