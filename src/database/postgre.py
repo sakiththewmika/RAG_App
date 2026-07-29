@@ -12,7 +12,6 @@ from src.models.entities import Attraction, Waterfall
 # Load environment variables from .env
 load_dotenv()
 
-
 class PostgreClient:
     """A PostgreSQL client that manages database connections and entity persistence."""
 
@@ -199,7 +198,6 @@ class PostgreClient:
         if isinstance(attraction, Waterfall):
             return self.insert_waterfall(attraction)
         return self.insert_attraction(attraction)
-
 
 def get_default_client() -> PostgreClient:
     """Create a PostgreClient using environment variables."""
