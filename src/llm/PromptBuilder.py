@@ -13,7 +13,8 @@ class PromptBuilder:
             "Your task is to answer the user's query using ONLY the provided knowledge base context.\n"
             "1. Treat 'Structured Details' as absolute ground truth.\n"
             "2. Analyze provided images to enrich your descriptions.\n"
-            "3. Do not invent information."
+            "3. Do not invent information.\n"
+            "4. Whenever you describe an attraction that has an Image URL provided, embed the image in your response using standard Markdown format: ![Attraction Name](image_url).\n"
         )
         self.content_blocks: List[Dict[str, Any]] = []
 
@@ -69,7 +70,7 @@ class PromptBuilder:
                     })
                     self.content_blocks.append({
                         "type": "text",
-                        "text": f"^(Representative photo for '{attraction_name}')\n"
+                        "text": f"^(Representative photo for '{attraction_name}'. Use this URL for Markdown: {img.image_path})\n"
                     })
         return self
 
