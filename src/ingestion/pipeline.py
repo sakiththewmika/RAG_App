@@ -11,10 +11,6 @@ class IngestionPipeline:
         self.postgres = PostgreManager()
         self.qdrant = QdrantManager()
 
-        # Ensure infrastructure is ready
-        self.postgres.create_tables()
-        self.qdrant.init_collections()
-
     def ingest_waterfall(
         self,
         waterfall: Waterfall,
