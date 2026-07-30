@@ -1,24 +1,12 @@
-import sys
-from pathlib import Path
-from typing import Any, List, Optional
-
-REPO_ROOT = Path(__file__).resolve().parents[2]
-if str(REPO_ROOT) not in sys.path:
-    sys.path.append(str(REPO_ROOT))
-
+from typing import Any, List
 from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnableLambda
-
+from langchain_groq import ChatGroq
 from src.llm.PromptBuilder import PromptBuilder
 from src.models.retrieval import RetrievedContext
 
 load_dotenv()
-
-try:
-    from langchain_groq import ChatGroq
-except ImportError:  # pragma: no cover - handled gracefully at runtime
-    ChatGroq = None
 
 
 class LangChainLLMService:
@@ -28,11 +16,9 @@ class LangChainLLMService:
         self,
         model_name: str = "qwen/qwen3.6-27b",
         temperature: float = 0.2,
-        prompt_builder: Optional[PromptBuilder] = None,
-        llm: Any = None,
     ) -> None:
-        self.prompt_builder = prompt_builder or PromptBuilder()
-        self.llm = llm or self._create_llm(model_name=model_name, temperature=temperature)
+        self.prompt_builder = PromptBuilder()
+        self.llm = self._create_llm(model_name=model_name, temperature=temperature)
         self.prompt_runnable = RunnableLambda(
             lambda inputs: self.prompt_builder.build_prompt(
                 user_query=inputs["user_query"],
@@ -60,9 +46,3 @@ class LangChainLLMService:
                 "retrieved_data": retrieved_data,
             }
         )
-
-    def __call__(self, user_query: str, retrieved_data: List[RetrievedContext]) -> str:
-        return self.invoke(user_query=user_query, retrieved_data=retrieved_data)
-
-
-__all__ = ["LangChainLLMService"]

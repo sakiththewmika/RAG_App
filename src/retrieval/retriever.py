@@ -21,7 +21,7 @@ class MultimodalRetriever:
             limit=top_k,
             filter_dict=filter_dict
         )
-        print(f"Vector hits for text query '{query_text}': {vector_hits}")  # Debugging statement
+        
         return self._hydrate_results(vector_hits, hit_type="text")
 
     def search_image_to_image(self, query_image_path: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
@@ -33,7 +33,7 @@ class MultimodalRetriever:
             limit=top_k,
             filter_dict=filter_dict
         )
-        print(f"Vector hits for image query '{query_image_path}': {vector_hits}")  # Debugging statement
+        
         return self._hydrate_results(vector_hits, hit_type="image")
 
     def search_text_to_image(self, query_text: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
@@ -45,7 +45,7 @@ class MultimodalRetriever:
             limit=top_k,
             filter_dict=filter_dict
         )
-        print(f"Vector hits for image query '{query_text}': {vector_hits}")  # Debugging statement
+        
         return self._hydrate_results(vector_hits, hit_type="image")
 
     def search(
@@ -65,7 +65,7 @@ class MultimodalRetriever:
         if query_image_path:
             all_vector_hits.extend(self.search_image_to_image(query_image_path=query_image_path, top_k=top_k, filter_dict=filters))
 
-        return self._hydrate_results(all_vector_hits, hit_type="hybrid")
+        return all_vector_hits
 
     def _hydrate_results(self, vector_hits: List[Dict[str, Any]], hit_type: str) -> List[RetrievedContext]:
         """Maps vector search hits back to SQL metadata, preserving all chunks."""
@@ -98,10 +98,6 @@ class MultimodalRetriever:
 
         if not postgres_payload:
             return []
-
-        print(f"Postgres payload for hydration: {postgres_payload}")  # Debugging statement
-        print(f"Text hits by ID: {text_by_id}")  # Debugging statement
-        print(f"Image hits by ID: {image_by_id}")  # Debugging statement
 
         # 2. Fetch Structured Metadata
         sql_records = self.postgres.fetch_dynamic_sql_metadata(dict(postgres_payload))
