@@ -1,27 +1,31 @@
 from src.database.postgre import PostgreManager
 from src.database.qdrant import QdrantManager
 from src.embeddings.multimodal import MultimodalEmbeddings
-from src.models.entities import Waterfall
+from src.models.entities import Attraction
 
 
 class IngestionPipeline:
-
     def __init__(self):
         self.embeddings = MultimodalEmbeddings()
         self.postgres = PostgreManager()
         self.qdrant = QdrantManager()
 
-    def ingest_waterfall(
+    def ingest_entity(
         self,
-        waterfall: Waterfall,
+        entity: Attraction, # Use the base class
         text_descriptions: list[str],
         image_paths: list[str] = None,
     ):
-        """Processes and stores a complete waterfall entry across PostgreSQL and Qdrant."""
-        # 1. Save structured data to PostgreSQL to obtain parent attraction_id
-        attraction_id = self.postgres.insert_waterfall(waterfall)
+        """Processes and stores a complete attraction entry across PostgreSQL and Qdrant."""
+        
+        # 1. Save structured data to PostgreSQL
+        attraction_id = self.postgres.save(entity)
+        
+        if not attraction_id:
+            print(f"Failed to save {entity.name} to PostgreSQL.")
+            return
 
-        # 2. Embed and upload Text Chunks (384d)
+        # 2. Embed and upload Text Chunks
         if text_descriptions:
             text_vectors = [
                 self.embeddings.embed_text(desc) for desc in text_descriptions
@@ -29,8 +33,8 @@ class IngestionPipeline:
             text_payloads = [
                 {
                     "attraction_id": attraction_id,
-                    "name": waterfall.name,
-                    "category": waterfall.category,
+                    "name": entity.name,          
+                    "category": entity.category,  
                     "text": desc,
                 }
                 for desc in text_descriptions
@@ -42,7 +46,7 @@ class IngestionPipeline:
                 payloads=text_payloads,
             )
 
-        # 3. Embed and upload Images (512d)
+        # 3. Embed and upload Images
         if image_paths:
             image_vectors = [
                 self.embeddings.embed_image(img_path)
@@ -51,8 +55,8 @@ class IngestionPipeline:
             image_payloads = [
                 {
                     "attraction_id": attraction_id,
-                    "name": waterfall.name,
-                    "category": waterfall.category,
+                    "name": entity.name,
+                    "category": entity.category,
                     "image_path": img_path,
                 }
                 for img_path in image_paths
@@ -64,4 +68,4 @@ class IngestionPipeline:
                 payloads=image_payloads,
             )
 
-        print(f"Ingestion complete for '{waterfall.name}'!")
+        print(f"Ingestion complete for '{entity.name}'!")
