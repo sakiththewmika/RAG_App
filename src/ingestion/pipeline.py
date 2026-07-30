@@ -25,11 +25,11 @@ class IngestionPipeline:
             print(f"Failed to save {entity.name} to PostgreSQL.")
             return
 
-        # 2. Embed and upload Text Chunks
+        # 2. Embed and upload Text Chunks in Batch
         if text_descriptions:
-            text_vectors = [
-                self.embeddings.embed_text(desc) for desc in text_descriptions
-            ]
+            # Pass the entire list of strings directly (no for-loop needed)
+            text_vectors = self.embeddings.embed_texts(text_descriptions)
+            
             text_payloads = [
                 {
                     "attraction_id": attraction_id,
@@ -46,12 +46,11 @@ class IngestionPipeline:
                 payloads=text_payloads,
             )
 
-        # 3. Embed and upload Images
+        # 3. Embed and upload Images in Batch
         if image_paths:
-            image_vectors = [
-                self.embeddings.embed_image(img_path)
-                for img_path in image_paths
-            ]
+            # Pass the entire list of image paths directly (no for-loop needed)
+            image_vectors = self.embeddings.embed_images(image_paths)
+            
             image_payloads = [
                 {
                     "attraction_id": attraction_id,
