@@ -28,7 +28,7 @@ sample_retrieved_data = [waterfall_1, waterfall_2]
 if __name__ == "__main__":
     builder = PromptBuilder()
     final_prompt = builder.build_prompt(
-        user_query="Tell me about tall waterfalls in Badulla.",
+        user_query="",
         retrieved_data=sample_retrieved_data
     )
 
