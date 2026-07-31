@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Dict, List, Optional, Any
+from typing import Any, Dict, List, Optional
 from src.database.postgre import PostgreManager
 from src.database.qdrant import QdrantManager
 from src.embeddings.multimodal import MultimodalEmbeddings
@@ -7,119 +7,253 @@ from src.models.retrieval import RetrievedContext, ScoredChunk, ScoredImage
 
 
 class MultimodalRetriever:
+    TEXT_WEIGHT = 0.7
+    IMAGE_WEIGHT = 0.3
+    SQL_BASELINE = 0.60
+
     def __init__(self):
         self.embeddings = MultimodalEmbeddings()
         self.postgres = PostgreManager()
         self.qdrant = QdrantManager()
 
-    def search_text_to_text(self, query_text: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
-        """Semantic search retrieving descriptions based on meaning."""
-        # Wrap the single query in a list, and extract the first vector result
+    def search_structured(
+        self, category: str, conditions: str, params: dict
+    ) -> List[RetrievedContext]:
+        """Retrieves factual information strictly from the relational SQL database."""
+        sql_rows = self.postgres.structured_search(
+            category=category, conditions=conditions, params=params
+        )
+
+        results = []
+        for row in sql_rows:
+            results.append(
+                RetrievedContext(
+                    attraction_id=row.get("id"),
+                    name=row.get("name", "Unknown"),
+                    category=row.get("category", category),
+                    district=row.get("district", "N/A"),
+                    structured_details=dict(row),
+                    text_chunks=[],
+                    image_paths=[],
+                    max_similarity_score=1.0,  # Factual SQL matches receive maximum score
+                )
+            )
+        return results
+
+    def search_text_to_text(
+        self,
+        query_text: str,
+        top_k: int = 3,
+        filter_dict: Optional[Dict[str, Any]] = None,
+        min_score: Optional[float] = 0.50,
+    ) -> List[Dict[str, Any]]:
+        """Retrieves text vector hits from Qdrant."""
         query_vector = self.embeddings.embed_texts([query_text])[0]
-        
-        vector_hits = self.qdrant.search_similar_vectors(
+
+        hits = self.qdrant.search_similar_vectors(
             collection_name="text_embeddings",
             query_vector=query_vector,
             limit=top_k,
-            filter_dict=filter_dict
+            filter_dict=filter_dict,
+            min_score=min_score,
         )
-        
-        return self._hydrate_results(vector_hits, hit_type="text")
+        for hit in hits:
+            hit["hit_type"] = "text"
+        return hits
 
-    def search_image_to_image(self, query_image_path: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
+    def search_image_to_image(
+        self,
+        query_image_path: str,
+        top_k: int = 3,
+        filter_dict: Optional[Dict[str, Any]] = None,
+        min_score: Optional[float] = 0.30,
+    ) -> List[Dict[str, Any]]:
         """Identifies visually similar attractions using image embeddings."""
-        # Wrap the single image path in a list, and extract the first vector result
         query_vector = self.embeddings.embed_images([query_image_path])[0]
-        
-        vector_hits = self.qdrant.search_similar_vectors(
-            collection_name="image_embeddings",
-            query_vector=query_vector,
-            limit=top_k,
-            filter_dict=filter_dict
-        )
-        
-        return self._hydrate_results(vector_hits, hit_type="image")
 
-    def search_text_to_image(self, query_text: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
-        """Searches for images similar to the provided text description."""
-        # Wrap the single query in a list, and extract the first vector result
-        query_vector = self.embeddings.embed_text_for_image_search([query_text])[0]
-        
-        vector_hits = self.qdrant.search_similar_vectors(
+        hits = self.qdrant.search_similar_vectors(
             collection_name="image_embeddings",
             query_vector=query_vector,
             limit=top_k,
-            filter_dict=filter_dict
+            filter_dict=filter_dict,
+            min_score=min_score,
         )
-        
-        return self._hydrate_results(vector_hits, hit_type="image")
+        for hit in hits:
+            hit["hit_type"] = "image"
+        return hits
+
+    def search_text_to_image(
+        self,
+        query_text: str,
+        top_k: int = 3,
+        filter_dict: Optional[Dict[str, Any]] = None,
+        min_score: Optional[float] = 0.30,
+    ) -> List[Dict[str, Any]]:
+        """Searches for images similar to the provided text query."""
+        query_vector = self.embeddings.embed_text_for_image_search(
+            [query_text]
+        )[0]
+
+        hits = self.qdrant.search_similar_vectors(
+            collection_name="image_embeddings",
+            query_vector=query_vector,
+            limit=top_k,
+            filter_dict=filter_dict,
+            min_score=min_score,
+        )
+        for hit in hits:
+            hit["hit_type"] = "image"
+        return hits
 
     def search(
-        self, 
-        query_text: Optional[str] = None, 
-        query_image_path: Optional[str] = None, 
-        top_k: int = 3, 
-        filters: Optional[Dict[str, Any]] = None
+        self,
+        query_text: Optional[str] = None,
+        query_image_path: Optional[str] = None,
+        structured_category: Optional[str] = None,
+        structured_conditions: Optional[str] = None,
+        structured_params: Optional[dict] = None,
+        top_k: int = 3,
+        filters: Optional[Dict[str, Any]] = None,
+        min_text_score: float = 0.50,
+        min_image_score: float = 0.25,
+        max_chunks_per_item: int = 3,
     ) -> List[RetrievedContext]:
-        """Combines structured filters, semantic text descriptions, and images."""
-        all_vector_hits = []
+        """Unified workflow combining SQL filters, semantic search, and image retrieval."""
+        sql_results = []
+        candidate_ids = None
+
+        # 1. Structured SQL Search (Pre-filter generation)
+        if structured_category and structured_conditions and structured_params:
+            sql_results = self.search_structured(
+                category=structured_category, 
+                conditions=structured_conditions, 
+                params=structured_params
+            )
+            candidate_ids = [res.attraction_id for res in sql_results]
+
+            # If SQL search returns empty, abort early (Strict filtering requirement)
+            if not candidate_ids:
+                return []
+
+        # 2. Setup active filters restricting vector search to SQL candidate IDs
+        active_filters = filters.copy() if filters else {}
+        if candidate_ids is not None:
+            # Passes candidate_ids so QdrantManager can strictly limit the vector search scope
+            active_filters["attraction_id"] = candidate_ids
+
+        # 3. Vector Database Searches
+        raw_vector_hits = []
 
         if query_text:
-            all_vector_hits.extend(self.search_text_to_text(query_text=query_text, top_k=top_k, filter_dict=filters))
-            all_vector_hits.extend(self.search_text_to_image(query_text=query_text, top_k=top_k, filter_dict=filters))
+            raw_vector_hits.extend(
+                self.search_text_to_text(
+                    query_text=query_text,
+                    top_k=top_k,
+                    filter_dict=active_filters,
+                    min_score=min_text_score,
+                )
+            )
+            raw_vector_hits.extend(
+                self.search_text_to_image(
+                    query_text=query_text,
+                    top_k=top_k,
+                    filter_dict=active_filters,
+                    min_score=min_image_score,
+                )
+            )
 
         if query_image_path:
-            all_vector_hits.extend(self.search_image_to_image(query_image_path=query_image_path, top_k=top_k, filter_dict=filters))
+            raw_vector_hits.extend(
+                self.search_image_to_image(
+                    query_image_path=query_image_path,
+                    top_k=top_k,
+                    filter_dict=active_filters,
+                    min_score=min_image_score,
+                )
+            )
 
-        return all_vector_hits
+        # 4. Merge Results & Re-rank
+        return self._hydrate_results(
+            vector_hits=raw_vector_hits, 
+            sql_results=sql_results, 
+            max_chunks_per_item=max_chunks_per_item
+        )
 
-    def _hydrate_results(self, vector_hits: List[Dict[str, Any]], hit_type: str) -> List[RetrievedContext]:
-        """Maps vector search hits back to SQL metadata, preserving all chunks."""
-        if not vector_hits:
-            return []
-
-        # Use defaultdicts to store multiple chunks/images per attraction_id
+    def _hydrate_results(
+        self, 
+        vector_hits: List[Dict[str, Any]], 
+        sql_results: List[RetrievedContext], 
+        max_chunks_per_item: int
+    ) -> List[RetrievedContext]:
+        """Maps vector hits to SQL metadata, removes duplicates, enforces chunk limits, and computes hybrid scores."""
+        
         text_by_id: Dict[int, List[ScoredChunk]] = defaultdict(list)
         image_by_id: Dict[int, List[ScoredImage]] = defaultdict(list)
-        postgres_payload: Dict[str, list[int]] = defaultdict(list)
+        postgres_payload: Dict[str, List[int]] = defaultdict(list)
+        
+        # Deduplication Tracking
+        seen_texts: Dict[int, set] = defaultdict(set)
+        seen_images: Dict[int, set] = defaultdict(set)
 
-        # 1. Group payloads by ID without discarding duplicates
+        # 1. Group Vector Payloads by ID (Ignoring Duplicates)
         for hit in vector_hits:
             payload = hit.get("payload", {})
             attr_id = payload.get("attraction_id")
             category = payload.get("category", "attraction")
             score = hit.get("score", 0.0)
-            current_hit_type = hit.get("hit_type", hit_type)
+            hit_type = hit.get("hit_type", "text")
 
-            if not attr_id:
+            # Fixed `if not attr_id:` -> `if attr_id is None:`
+            if attr_id is None:
                 continue
-                
+
             if attr_id not in postgres_payload[category]:
                 postgres_payload[category].append(attr_id)
 
-            if current_hit_type == "text":
-                text_by_id[attr_id].append(ScoredChunk(text=payload.get("text", ""), score=score))
-            elif current_hit_type == "image":
-                image_by_id[attr_id].append(ScoredImage(image_path=payload.get("image_path", ""), score=score))
+            if hit_type == "text":
+                text_content = payload.get("text", "")
+                if text_content and text_content not in seen_texts[attr_id]:
+                    seen_texts[attr_id].add(text_content)
+                    text_by_id[attr_id].append(ScoredChunk(text=text_content, score=score))
+                    
+            elif hit_type == "image":
+                img_path = payload.get("image_path", "")
+                if img_path and img_path not in seen_images[attr_id]:
+                    seen_images[attr_id].add(img_path)
+                    image_by_id[attr_id].append(ScoredImage(image_path=img_path, score=score))
 
-        if not postgres_payload:
-            return []
+        # 2. Establish Base SQL Dictionary
+        sql_records_dict = {}
+        
+        # Merge pre-existing structured results (ensures SQL-only hits survive)
+        for res in sql_results:
+            sql_records_dict[res.attraction_id] = res.structured_details
 
-        # 2. Fetch Structured Metadata
-        sql_records = self.postgres.fetch_dynamic_sql_metadata(dict(postgres_payload))
-        records_list = sql_records.values() if isinstance(sql_records, dict) else sql_records
+        # Fetch missing SQL metadata for attractions found *only* via vector search
+        if postgres_payload:
+            fetched_records = self.postgres.fetch_dynamic_sql_metadata(dict(postgres_payload))
+            fetched_list = fetched_records.values() if isinstance(fetched_records, dict) else fetched_records
+            for record in fetched_list:
+                sql_records_dict[record["id"]] = record
 
-        # 3. Construct Final Context Objects
+        # 3. Compile Unified Contexts with Intelligent Hybrid Scoring
         retrieved_contexts = []
-        for record in records_list:
-            attr_id = record["id"]
-            
-            chunks = text_by_id.get(attr_id, [])
-            images = image_by_id.get(attr_id, [])
-            
-            # Get highest score across both modalities for this specific attraction
+        all_candidate_ids = set(sql_records_dict.keys())
+
+        for attr_id in all_candidate_ids:
+            record = sql_records_dict.get(attr_id, {})
+
+            # Sort and Limit the number of chunks/images to `max_chunks_per_item`
+            chunks = sorted(text_by_id.get(attr_id, []), key=lambda c: c.score, reverse=True)[:max_chunks_per_item]
+            images = sorted(image_by_id.get(attr_id, []), key=lambda i: i.score, reverse=True)[:max_chunks_per_item]
+
             max_text_score = max((c.score for c in chunks), default=0.0)
             max_image_score = max((i.score for i in images), default=0.0)
+
+            hybrid_score = self._calculate_score(
+                max_text_score,
+                max_image_score
+            )
 
             retrieved_contexts.append(
                 RetrievedContext(
@@ -130,9 +264,20 @@ class MultimodalRetriever:
                     structured_details=record,
                     text_chunks=chunks,
                     image_paths=images,
-                    max_similarity_score=max(max_text_score, max_image_score),
+                    max_similarity_score=hybrid_score,
                 )
             )
 
-        # Sort combined results by highest similarity score descending
+        # 4. Final Re-Rank
         return sorted(retrieved_contexts, key=lambda x: x.max_similarity_score, reverse=True)
+
+    def _calculate_score(self, max_text_score: float, max_image_score: float) -> float:
+        if max_text_score > 0 or max_image_score > 0:
+            hybrid_score = (
+                self.TEXT_WEIGHT * max_text_score +
+                self.IMAGE_WEIGHT * max_image_score
+            )
+        else:
+            hybrid_score = self.SQL_BASELINE
+
+        return hybrid_score

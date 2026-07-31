@@ -75,6 +75,37 @@ class PostgreManager:
         finally:
             session.close()
 
+    def structured_search(self, category: str, conditions: str, params: dict) -> List[Dict[str, Any]]:
+        """
+        Retrieves factual information. 
+        Note: conditions should use named parameters (e.g., 'height > :h') and params should be a dict (e.g., {'h': 50}).
+        """
+        # Map category strings to their ORM classes
+        category_models = {
+            "waterfall": Waterfall,
+            "attraction": Attraction
+            # Add "beach": Beach here later
+        }
+        
+        model_class = category_models.get(category, Attraction)
+        session = self.Session()
+        
+        try:
+            query = session.query(model_class).filter(text(conditions)).params(**params)
+            results = query.all()
+            
+            output = []
+            for row in results:
+                row_dict = {k: v for k, v in row.__dict__.items() if not k.startswith('_')}
+                output.append(row_dict)
+                
+            return output
+        except Exception as error:
+            print(f"Structured search error: {error}")
+            return []
+        finally:
+            session.close()
+
 def get_default_client() -> PostgreManager:
     """Create a PostgreManager using environment variables."""
     return PostgreManager()

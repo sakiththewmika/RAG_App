@@ -55,15 +55,22 @@ class QdrantManager:
         query_vector: List[float],
         limit: int = 3,
         filter_dict: Optional[Dict[str, Any]] = None,
+        min_score: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
         query_filter = None
         if filter_dict:
-            must_conditions = [
-                models.FieldCondition(
-                    key=key, match=models.MatchValue(value=val)
+            must_conditions = []
+            for key, val in filter_dict.items():
+                # Check if the filter value is a list (e.g., candidate IDs)
+                if isinstance(val, list):
+                    match_condition = models.MatchAny(any=val)
+                else:
+                    match_condition = models.MatchValue(value=val)
+                
+                must_conditions.append(
+                    models.FieldCondition(key=key, match=match_condition)
                 )
-                for key, val in filter_dict.items()
-            ]
+            
             query_filter = models.Filter(must=must_conditions)
 
         response = self.client.query_points(
@@ -71,9 +78,10 @@ class QdrantManager:
             query=query_vector,
             query_filter=query_filter,
             limit=limit,
+            score_threshold=min_score,
         )
 
         return [
             {"id": hit.id, "score": hit.score, "payload": hit.payload}
             for hit in response.points
-        ] 
+        ]
