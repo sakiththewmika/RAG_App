@@ -21,9 +21,9 @@ def ingest_from_json(filepath: str, ModelClass: type, pipeline: IngestionPipelin
     for key, attributes in data.items():
         print(f"\nProcessing: {key}")
         
-        # 1. Extract raw text and images
+        # 1. Extract raw text and image dictionaries
         raw_texts = attributes.pop("text_descriptions", [])
-        image_paths = attributes.pop("images", [])
+        image_data = attributes.pop("images", [])
 
         # 2. Process Text using the Embeddings Class Chunker
         full_text = " ".join(raw_texts)
@@ -31,12 +31,21 @@ def ingest_from_json(filepath: str, ModelClass: type, pipeline: IngestionPipelin
         # Use the built-in LangChain chunker from the embeddings class
         chunked_descriptions = pipeline.embeddings.chunk_text(full_text) if full_text.strip() else []
 
-        # 3. Verify image paths actually exist on disk before sending to Qdrant
-        valid_images = [img for img in image_paths if os.path.exists(img)]
-        if len(valid_images) < len(image_paths):
-            print(f"  Warning: Some images for {key} were not found on disk.")
+        # 3. Verify image paths and extract captions
+        valid_images = []
+        valid_captions = []
+        
+        for img_obj in image_data:
+            img_path = img_obj.get("path")
+            img_caption = img_obj.get("caption", "")
+            
+            if img_path and os.path.exists(img_path):
+                valid_images.append(img_path)
+                valid_captions.append(img_caption)
+            else:
+                print(f"  Warning: Image '{img_path}' for {key} was not found on disk.")
 
-        # 4. Dynamically create the SQLAlchemy Object (Waterfall, Beach, etc.)
+        # 4. Dynamically create the SQLAlchemy Object
         entity = ModelClass(**attributes)
 
         # 5. Push to databases
@@ -45,6 +54,7 @@ def ingest_from_json(filepath: str, ModelClass: type, pipeline: IngestionPipelin
             entity=entity,
             text_descriptions=chunked_descriptions,
             image_paths=valid_images,
+            image_captions=valid_captions,
         )
 
 if __name__ == "__main__":

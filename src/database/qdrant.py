@@ -14,20 +14,35 @@ class QdrantManager:
         self.client = QdrantClient(host=host, port=port)
 
     def init_collections(self) -> None:
-        """Initializes vector collections."""
-        collections = {
-            "text_embeddings": 384,
-            "image_embeddings": 512,
-        }
-        for name, dim in collections.items():
-            if not self.client.collection_exists(collection_name=name):
-                self.client.create_collection(
-                    collection_name=name,
-                    vectors_config=models.VectorParams(
-                        size=dim, distance=models.Distance.COSINE
+        """Initializes vector collections with Named Vectors support."""
+        
+        # 1. Text Embeddings Collection (Single 384d vector)
+        if not self.client.collection_exists(collection_name="text_embeddings"):
+            self.client.create_collection(
+                collection_name="text_embeddings",
+                vectors_config=models.VectorParams(
+                    size=384, 
+                    distance=models.Distance.COSINE
+                ),
+            )
+            print("Qdrant Collection 'text_embeddings' created (384d).")
+
+        # 2. Image Embeddings Collection (Named Vectors: 'visual' + 'semantic')
+        if not self.client.collection_exists(collection_name="image_embeddings"):
+            self.client.create_collection(
+                collection_name="image_embeddings",
+                vectors_config={
+                    "visual": models.VectorParams(
+                        size=512, 
+                        distance=models.Distance.COSINE
                     ),
-                )
-                print(f"Qdrant Collection '{name}' created ({dim}d).")
+                    "semantic": models.VectorParams(
+                        size=512, 
+                        distance=models.Distance.COSINE
+                    ),
+                },
+            )
+            print("Qdrant Collection 'image_embeddings' created with Named Vectors ('visual' & 'semantic' @ 512d).")
 
     def upsert_batch(
         self,
@@ -54,6 +69,7 @@ class QdrantManager:
         collection_name: str,
         query_vector: List[float],
         limit: int = 3,
+        vector_name: Optional[str] = None,
         filter_dict: Optional[Dict[str, Any]] = None,
         min_score: Optional[float] = None,
     ) -> List[Dict[str, Any]]:
@@ -76,6 +92,7 @@ class QdrantManager:
         response = self.client.query_points(
             collection_name=collection_name,
             query=query_vector,
+            using=vector_name,
             query_filter=query_filter,
             limit=limit,
             score_threshold=min_score,

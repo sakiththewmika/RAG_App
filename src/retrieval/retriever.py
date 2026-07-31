@@ -71,9 +71,11 @@ class MultimodalRetriever:
         """Identifies visually similar attractions using image embeddings."""
         query_vector = self.embeddings.embed_images([query_image_path])[0]
 
+        # Target the 'visual' named vector
         hits = self.qdrant.search_similar_vectors(
             collection_name="image_embeddings",
             query_vector=query_vector,
+            vector_name="visual",
             limit=top_k,
             filter_dict=filter_dict,
             min_score=min_score,
@@ -94,9 +96,11 @@ class MultimodalRetriever:
             [query_text]
         )[0]
 
+        # Target the 'semantic' named vector
         hits = self.qdrant.search_similar_vectors(
             collection_name="image_embeddings",
             query_vector=query_vector,
+            vector_name="semantic",
             limit=top_k,
             filter_dict=filter_dict,
             min_score=min_score,

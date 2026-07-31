@@ -6,12 +6,13 @@ from typing import List
 
 # Import our new refactored utilities
 from utils.ui_components import inject_custom_css, render_sidebar_header, render_sidebar_footer, render_welcome_screen
-from utils.chat_manager import init_session_state, create_new_chat, get_current_messages, rename_chat_if_first_message, bump_chat_to_top
+from utils.chat_manager import init_session_state, create_new_chat, get_current_messages, rename_chat_if_first_message, bump_chat_to_top, get_current_session_id
 
 # Backend Imports
 from src.retrieval.retriever import MultimodalRetriever
 from src.models.retrieval import RetrievedContext
 from src.llm.langchain_llm import LangChainLLMService
+from src.utills.parser import LLMPaser
 
 # --- Page Configuration & Setup ---
 st.set_page_config(page_title="Serendipity AI", layout="wide")
@@ -21,10 +22,10 @@ init_session_state()
 # --- Service Initialization ---
 @st.cache_resource(show_spinner="Initializing RAG Pipeline...")
 def load_rag_pipeline():
-    return MultimodalRetriever(), LangChainLLMService()
+    return MultimodalRetriever(), LangChainLLMService(), LLMPaser()
 
 try:
-    pipeline, llm_service = load_rag_pipeline()
+    pipeline, llm_service, parser = load_rag_pipeline()
 except Exception as e:
     st.error(f"Failed to initialize the RAG pipeline. Error: {e}")
     st.stop()
@@ -107,14 +108,20 @@ if prompt:
     with st.chat_message("assistant"):
         with st.spinner("Searching database and generating response..."):
             try:
+                # Let the LLM extract the parameters
+                extracted_params = parser.extract_search_parameters(user_query)
+            
+                # Build the exact dictionary of arguments
+                search_args = extracted_params.to_search_kwargs()
+
                 # Retrieval
                 text_results: List[RetrievedContext] = pipeline.search(
-                    query_text=user_query if user_query else None, 
-                    query_image_path=temp_image_path, top_k=1
+                    **search_args,
+                    query_image_path=temp_image_path, 
+                    top_k=2
                 )
 
                 # Fetch the dynamic session ID for the current chat
-                from utils.chat_manager import get_current_session_id
                 active_session_id = get_current_session_id()
 
                 # Enforce Image Limits
