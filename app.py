@@ -113,6 +113,10 @@ if prompt:
                     query_image_path=temp_image_path, top_k=1
                 )
 
+                # Fetch the dynamic session ID for the current chat
+                from utils.chat_manager import get_current_session_id
+                active_session_id = get_current_session_id()
+
                 # Enforce Image Limits
                 total_allowed = 2 if temp_image_path else 3
                 current_img_count = 0
@@ -129,7 +133,7 @@ if prompt:
                 raw_response = llm_service.invoke(
                     user_query=user_query if user_query else "Describe this image/attraction.", 
                     retrieved_data=text_results,
-                    session_id="user_123"
+                    session_id=active_session_id
                 )
 
                 # Parse Thinking

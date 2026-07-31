@@ -49,21 +49,21 @@ class PromptBuilder:
             self.content_blocks.append({"type": "text", "text": text_context})
         return self
 
-    # def add_images(self, images: List[ScoredImage], attraction_name: str) -> 'PromptBuilder':
-    #     """Processes and adds images as multimodal payload blocks."""
-    #     if images:
-    #         for img in images:
-    #             image_payload = self._format_image_payload(img.image_path)
-    #             if image_payload:
-    #                 self.content_blocks.append({
-    #                     "type": "image_url",
-    #                     "image_url": image_payload
-    #                 })
-    #                 self.content_blocks.append({
-    #                     "type": "text",
-    #                     "text": f"^(MD URL: {img.image_path})\n" # Minified Markdown instruction
-    #                 })
-    #     return self
+    def add_images(self, images: List[ScoredImage], attraction_name: str) -> 'PromptBuilder':
+        """Processes and adds images as multimodal payload blocks."""
+        if images:
+            for img in images:
+                image_payload = self._format_image_payload(img.image_path)
+                if image_payload:
+                    self.content_blocks.append({
+                        "type": "image_url",
+                        "image_url": image_payload
+                    })
+                    self.content_blocks.append({
+                        "type": "text",
+                        "text": f"^(MD URL: {img.image_path})\n" # Minified Markdown instruction
+                    })
+        return self
 
     def _format_image_payload(self, image_source: str, max_size: int = 512) -> Dict[str, Any]:
         """Converts local images to base64, resizing them first to heavily reduce token cost."""
@@ -125,7 +125,7 @@ class PromptBuilder:
                      "text": "[Note]: No text. See photo."
                  })
                  
-            #  self.add_images(item.image_paths, item.name)
+             self.add_images(item.image_paths, item.name)
 
         user_message_content = [
             {"type": "text", "text": f"USER QUERY: {user_query}\n\n"}
