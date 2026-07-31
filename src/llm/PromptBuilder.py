@@ -49,21 +49,21 @@ class PromptBuilder:
             self.content_blocks.append({"type": "text", "text": text_context})
         return self
 
-    def add_images(self, images: List[ScoredImage], attraction_name: str) -> 'PromptBuilder':
-        """Processes and adds images as multimodal payload blocks."""
-        if images:
-            for img in images:
-                image_payload = self._format_image_payload(img.image_path)
-                if image_payload:
-                    self.content_blocks.append({
-                        "type": "image_url",
-                        "image_url": image_payload
-                    })
-                    self.content_blocks.append({
-                        "type": "text",
-                        "text": f"^(MD URL: {img.image_path})\n" # Minified Markdown instruction
-                    })
-        return self
+    # def add_images(self, images: List[ScoredImage], attraction_name: str) -> 'PromptBuilder':
+    #     """Processes and adds images as multimodal payload blocks."""
+    #     if images:
+    #         for img in images:
+    #             image_payload = self._format_image_payload(img.image_path)
+    #             if image_payload:
+    #                 self.content_blocks.append({
+    #                     "type": "image_url",
+    #                     "image_url": image_payload
+    #                 })
+    #                 self.content_blocks.append({
+    #                     "type": "text",
+    #                     "text": f"^(MD URL: {img.image_path})\n" # Minified Markdown instruction
+    #                 })
+    #     return self
 
     def _format_image_payload(self, image_source: str, max_size: int = 512) -> Dict[str, Any]:
         """Converts local images to base64, resizing them first to heavily reduce token cost."""
@@ -99,7 +99,12 @@ class PromptBuilder:
                  print(f"Warning: Failed to process image {image_source}: {e}")
         return None
 
-    def build_prompt(self, user_query: str, retrieved_data: List[RetrievedContext]) -> List[Dict[str, Any]]:
+    def build_prompt(
+            self, 
+            user_query: str, 
+            retrieved_data: List[RetrievedContext],
+            chat_history: List[Any] = None
+            ) -> List[Dict[str, Any]]:
         """
         The 'Director' method that orchestrates the building process.
         """
@@ -120,13 +125,31 @@ class PromptBuilder:
                      "text": "[Note]: No text. See photo."
                  })
                  
-             self.add_images(item.image_paths, item.name)
+            #  self.add_images(item.image_paths, item.name)
 
         user_message_content = [
             {"type": "text", "text": f"USER QUERY: {user_query}\n\n"}
         ] + self.content_blocks
 
-        return [
-            {"role": "system", "content": self.system_instruction},
-            {"role": "user", "content": user_message_content}
+        # Assemble the full message list
+        messages = [
+            {"role": "system", "content": self.system_instruction}
         ]
+        # 4. Inject Chat History
+        # If your history contains LangChain BaseMessage objects (HumanMessage, AIMessage),
+        # or raw dicts, you append them here between system and the new query.
+        if chat_history:
+            for msg in chat_history:
+                # print(f"Appending chat history message: {msg}")
+                # Handle both raw dictionaries and LangChain BaseMessage objects
+                if isinstance(msg, dict):
+                    messages.append(msg)
+                elif hasattr(msg, 'type') and hasattr(msg, 'content'):
+                    # Convert LangChain message types (human, ai) to standard roles
+                    role = "user" if msg.type == "human" else "assistant"
+                    messages.append({"role": role, "content": msg.content})
+
+        # 5. Append the current query and context
+        messages.append({"role": "user", "content": user_message_content})
+        # print(messages)
+        return messages

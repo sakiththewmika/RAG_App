@@ -66,13 +66,14 @@ if user_query := st.chat_input("What are the scenic waterfalls in Sri Lanka?"):
                 # Step A: Perform Retrieval
                 text_results: List[RetrievedContext] = pipeline.search(
                     query_text=user_query, 
-                    top_k=3
+                    top_k=1
                 )
 
                 # Step B: Generate LLM Response
                 raw_response = llm_service.invoke(
                     user_query=user_query, 
-                    retrieved_data=text_results
+                    retrieved_data=text_results,
+                    session_id="user_123"
                 )
 
                 # --- NEW: Extract <think> tags ---
