@@ -9,7 +9,7 @@ from src.models.retrieval import RetrievedContext, ScoredChunk, ScoredImage
 class MultimodalRetriever:
     TEXT_WEIGHT = 0.7
     IMAGE_WEIGHT = 0.3
-    SQL_BASELINE = 0.60
+    SQL_BASELINE = 0.20
 
     def __init__(self):
         self.embeddings = MultimodalEmbeddings()
@@ -114,8 +114,8 @@ class MultimodalRetriever:
         structured_params: Optional[dict] = None,
         top_k: int = 3,
         filters: Optional[Dict[str, Any]] = None,
-        min_text_score: float = 0.50,
-        min_image_score: float = 0.25,
+        min_text_score: float = 0.40,
+        min_image_score: float = 0.20,
         max_chunks_per_item: int = 3,
     ) -> List[RetrievedContext]:
         """Unified workflow combining SQL filters, semantic search, and image retrieval."""
@@ -174,16 +174,18 @@ class MultimodalRetriever:
 
         # 4. Merge Results & Re-rank
         return self._hydrate_results(
-            vector_hits=raw_vector_hits, 
-            sql_results=sql_results, 
-            max_chunks_per_item=max_chunks_per_item
+            vector_hits=raw_vector_hits,
+            sql_results=sql_results,
+            max_chunks_per_item=max_chunks_per_item,
+            query_text_exists=bool(query_text)
         )
 
     def _hydrate_results(
         self, 
         vector_hits: List[Dict[str, Any]], 
         sql_results: List[RetrievedContext], 
-        max_chunks_per_item: int
+        max_chunks_per_item: int,
+        query_text_exists: bool
     ) -> List[RetrievedContext]:
         """Maps vector hits to SQL metadata, removes duplicates, enforces chunk limits, and computes hybrid scores."""
         
@@ -238,7 +240,14 @@ class MultimodalRetriever:
 
         # 3. Compile Unified Contexts with Intelligent Hybrid Scoring
         retrieved_contexts = []
-        all_candidate_ids = set(sql_records_dict.keys())
+        if query_text_exists:
+            all_candidate_ids = (
+                set(text_by_id.keys())
+                |
+                set(image_by_id.keys())
+            )
+        else:
+            all_candidate_ids = set(sql_records_dict.keys())
 
         for attr_id in all_candidate_ids:
             record = sql_records_dict.get(attr_id, {})
