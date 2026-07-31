@@ -14,7 +14,9 @@ class MultimodalRetriever:
 
     def search_text_to_text(self, query_text: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
         """Semantic search retrieving descriptions based on meaning."""
-        query_vector = self.embeddings.embed_texts(query_text)
+        # Wrap the single query in a list, and extract the first vector result
+        query_vector = self.embeddings.embed_texts([query_text])[0]
+        
         vector_hits = self.qdrant.search_similar_vectors(
             collection_name="text_embeddings",
             query_vector=query_vector,
@@ -26,7 +28,9 @@ class MultimodalRetriever:
 
     def search_image_to_image(self, query_image_path: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
         """Identifies visually similar attractions using image embeddings."""
-        query_vector = self.embeddings.embed_images(query_image_path)
+        # Wrap the single image path in a list, and extract the first vector result
+        query_vector = self.embeddings.embed_images([query_image_path])[0]
+        
         vector_hits = self.qdrant.search_similar_vectors(
             collection_name="image_embeddings",
             query_vector=query_vector,
@@ -38,7 +42,9 @@ class MultimodalRetriever:
 
     def search_text_to_image(self, query_text: str, top_k: int = 3, filter_dict: Optional[Dict[str, Any]] = None) -> List[RetrievedContext]:
         """Searches for images similar to the provided text description."""
-        query_vector = self.embeddings.embed_text_for_image_search(query_text)
+        # Wrap the single query in a list, and extract the first vector result
+        query_vector = self.embeddings.embed_text_for_image_search([query_text])[0]
+        
         vector_hits = self.qdrant.search_similar_vectors(
             collection_name="image_embeddings",
             query_vector=query_vector,
