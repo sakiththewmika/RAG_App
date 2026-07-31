@@ -110,7 +110,7 @@ if prompt:
                 # Retrieval
                 text_results: List[RetrievedContext] = pipeline.search(
                     query_text=user_query if user_query else None, 
-                    query_image_path=temp_image_path, top_k=2
+                    query_image_path=temp_image_path, top_k=1
                 )
 
                 # Enforce Image Limits
@@ -128,7 +128,8 @@ if prompt:
                 # LLM Generation
                 raw_response = llm_service.invoke(
                     user_query=user_query if user_query else "Describe this image/attraction.", 
-                    retrieved_data=text_results
+                    retrieved_data=text_results,
+                    session_id="user_123"
                 )
 
                 # Parse Thinking
