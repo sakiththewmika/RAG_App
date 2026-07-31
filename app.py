@@ -1,29 +1,27 @@
 import os
 import re
+import tempfile
 import streamlit as st
 from typing import List
 
-# Import your custom modules
+# Import our new refactored utilities
+from utils.ui_components import inject_custom_css, render_sidebar_header, render_sidebar_footer, render_welcome_screen
+from utils.chat_manager import init_session_state, create_new_chat, get_current_messages, rename_chat_if_first_message, bump_chat_to_top
+
+# Backend Imports
 from src.retrieval.retriever import MultimodalRetriever
 from src.models.retrieval import RetrievedContext
 from src.llm.langchain_llm import LangChainLLMService
 
-# --- Page Configuration ---
-st.set_page_config(
-    page_title="Multimodal RAG",
-    page_icon="📚",
-    layout="centered"
-)
-
-st.title("📚 Multimodal RAG Application")
-st.markdown("Ask questions based on your ingested documents and images.")
+# --- Page Configuration & Setup ---
+st.set_page_config(page_title="Serendipity AI", layout="wide")
+inject_custom_css("background.png")
+init_session_state()
 
 # --- Service Initialization ---
 @st.cache_resource(show_spinner="Initializing RAG Pipeline...")
 def load_rag_pipeline():
-    retriever = MultimodalRetriever()
-    llm = LangChainLLMService()
-    return retriever, llm
+    return MultimodalRetriever(), LangChainLLMService()
 
 try:
     pipeline, llm_service = load_rag_pipeline()
@@ -31,116 +29,152 @@ except Exception as e:
     st.error(f"Failed to initialize the RAG pipeline. Error: {e}")
     st.stop()
 
-# --- Session State Management ---
-if "messages" not in st.session_state:
-    st.session_state.messages = []
+# --- Sidebar ---
+with st.sidebar:
+    render_sidebar_header()
+    
+    if st.button("➕ New Chat", use_container_width=True):
+        create_new_chat()
+        
+    render_sidebar_footer()
+    
+    chat_names = list(reversed(list(st.session_state.chats.keys())))
+    selected_chat = st.radio("Active Sessions", chat_names, index=chat_names.index(st.session_state.current_chat), label_visibility="collapsed")
+    
+    if selected_chat != st.session_state.current_chat:
+        st.session_state.current_chat = selected_chat
+        st.rerun()
 
-# Render existing chat history
-for message in st.session_state.messages:
+# --- Main Interface ---
+current_messages = get_current_messages()
+
+if len(current_messages) == 0:
+    render_welcome_screen()
+
+# 1. Render History
+for message in current_messages:
     with st.chat_message(message["role"]):
-        # Render collapsible thinking section if present
         if message.get("thinking"):
-            with st.expander("💭 Thinking Process & Context", expanded=False):
+            with st.expander("Thinking Process", expanded=False):
                 st.markdown(message["thinking"])
         
-        # Render main text response
         st.markdown(message["content"])
         
-        # Render images attached to this message
+        if message.get("query_image") and os.path.exists(message["query_image"]):
+            st.image(message["query_image"], caption="Attached Image", width=300)
+        
         if message.get("images"):
-            for img_path in message["images"]:
+            cols = st.columns(min(len(message["images"]), 3))
+            for idx, img_path in enumerate(message["images"]):
                 if os.path.exists(img_path):
-                    st.image(img_path, caption=os.path.basename(img_path), use_container_width=True)
+                    with cols[idx % 3]:
+                        st.image(img_path, caption=os.path.basename(img_path), width=350)
 
-# --- Chat Interaction ---
-if user_query := st.chat_input("What are the scenic waterfalls in Sri Lanka?"):
+# 2. Chat Interaction
+prompt = st.chat_input("Ask a question, search for places, or describe an attached image...", accept_file=True, file_type=["jpg", "jpeg", "png"])
+
+if prompt:
+    user_query = prompt.text
+    temp_image_path = None
+
+    if prompt.files:
+        uploaded_file = prompt.files[0]
+        temp_dir = tempfile.mkdtemp()
+        temp_image_path = os.path.join(temp_dir, uploaded_file.name)
+        with open(temp_image_path, "wb") as f:
+            f.write(uploaded_file.getbuffer())
+
+    # Handle chat logic updates before recording message
+    rename_chat_if_first_message(user_query)
+    bump_chat_to_top()
     
-    # 1. Show user message
-    st.chat_message("user").markdown(user_query)
-    st.session_state.messages.append({"role": "user", "content": user_query})
+    # Re-fetch the message list in case the chat was just renamed
+    current_messages = get_current_messages()
 
-    # 2. Assistant reasoning & generation
+    # Record User Message
+    current_messages.append({
+        "role": "user", 
+        "content": user_query if user_query else "Attached an image for analysis.",
+        "query_image": temp_image_path
+    })
+    
+    with st.chat_message("user"):
+        if user_query: st.markdown(user_query)
+        if temp_image_path and os.path.exists(temp_image_path):
+            st.image(temp_image_path, caption="Attached Image", width=300)
+
+    # 3. Assistant Generation Pipeline
     with st.chat_message("assistant"):
-        with st.spinner("Searching documents and generating response..."):
+        with st.spinner("Searching database and generating response..."):
             try:
-                # Step A: Perform Retrieval
+                # Retrieval
                 text_results: List[RetrievedContext] = pipeline.search(
-                    query_text=user_query, 
-                    top_k=1
+                    query_text=user_query if user_query else None, 
+                    query_image_path=temp_image_path, top_k=2
                 )
 
-                # Step B: Generate LLM Response
+                # Enforce Image Limits
+                total_allowed = 2 if temp_image_path else 3
+                current_img_count = 0
+                for context in text_results:
+                    if hasattr(context, 'image_paths') and context.image_paths:
+                        remaining = total_allowed - current_img_count
+                        if remaining <= 0:
+                            context.image_paths = [] 
+                        else:
+                            context.image_paths = context.image_paths[:remaining]
+                            current_img_count += len(context.image_paths)
+
+                # LLM Generation
                 raw_response = llm_service.invoke(
-                    user_query=user_query, 
-                    retrieved_data=text_results,
-                    session_id="user_123"
+                    user_query=user_query if user_query else "Describe this image/attraction.", 
+                    retrieved_data=text_results
                 )
 
-                # --- NEW: Extract <think> tags ---
+                # Parse Thinking
                 llm_thinking = ""
-                think_match = re.search(r'<think>(.*?)</think>', raw_response, re.DOTALL | re.IGNORECASE)
+                think_match = re.search(r'<think>(.*?)(?:</think>|$)', raw_response, re.DOTALL | re.IGNORECASE)
                 if think_match:
                     llm_thinking = think_match.group(1).strip()
-                    # Remove the <think> block from the raw response
-                    raw_response = re.sub(r'<think>.*?</think>', '', raw_response, flags=re.DOTALL | re.IGNORECASE).strip()
+                    raw_response = re.sub(r'<think>.*?(?:</think>|$)', '', raw_response, flags=re.DOTALL | re.IGNORECASE).strip()
 
-
-                # Step C: Format Thinking / Retrieval Information for UI
-                thinking_text = "### Retrieved Context Details\n"
+                # Extract and format images
                 found_images = []
-
-                for idx, context in enumerate(text_results, 1):
-                    thinking_text += f"\n**Retrieved Block #{idx}:**\n"
-                    thinking_text += f"```text\n{str(context)}\n```\n"
-
-                # --- NEW: Add the LLM's internal reasoning to the expander ---
-                if llm_thinking:
-                    thinking_text += f"\n### Model Reasoning\n{llm_thinking}\n"
-
-                # Extract local image paths from the RetrievedContext objects
                 for context in text_results:
-                    if hasattr(context, 'scored_images') and context.scored_images:
-                        for img in context.scored_images:
-                            path = getattr(img, 'path', getattr(img, 'image_path', str(img)))
-                            found_images.append(path)
+                    if hasattr(context, 'image_paths') and context.image_paths:
+                        for img in context.image_paths:
+                            found_images.append(getattr(img, 'image_path', str(img)))
 
-                # Step D: Extract local image paths from Markdown tags like ![alt](path)
-                markdown_img_paths = re.findall(r'!\[.*?\]\((.*?)\)', raw_response)
-                for img_path in markdown_img_paths:
+                for img_path in re.findall(r'!\[.*?\]\((.*?)\)', raw_response):
                     if img_path not in found_images:
                         found_images.append(img_path)
 
-                # Clean markdown syntax tags so raw text doesn't show broken image links
                 clean_response = re.sub(r'!\[.*?\]\((.*?)\)', '', raw_response).strip()
 
-                # --- Render Components ---
+                # Render output
+                if llm_thinking:
+                    with st.expander("Thinking Process", expanded=False):
+                        st.markdown(llm_thinking)
 
-                # 1. Collapsible Thinking Section
-                with st.expander("💭 Thinking Process & Context", expanded=False):
-                    st.markdown(thinking_text)
-
-                # 2. Response Text
                 st.markdown(clean_response)
 
-                # 3. Local Images Rendered natively via st.image
                 valid_images = []
-                for path in found_images:
-                    clean_path = path.strip()
-                    if os.path.exists(clean_path):
-                        st.image(
-                            clean_path, 
-                            caption=os.path.basename(clean_path), 
-                            use_container_width=True
-                        )
-                        valid_images.append(clean_path)
+                if found_images:
+                    cols = st.columns(min(len(found_images), 3))
+                    for idx, path in enumerate(found_images):
+                        clean_path = path.strip()
+                        if os.path.exists(clean_path):
+                            with cols[idx % 3]:
+                                st.image(clean_path, caption=os.path.basename(clean_path), width=350)
+                            valid_images.append(clean_path)
 
-                # Step E: Save to history
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": clean_response,
-                    "thinking": thinking_text,
-                    "images": valid_images
+                # Save assistant response
+                current_messages.append({
+                    "role": "assistant", "content": clean_response,
+                    "thinking": llm_thinking, "images": valid_images
                 })
-
+                
+                st.rerun()
+                
             except Exception as e:
                 st.error(f"An error occurred: {e}")
