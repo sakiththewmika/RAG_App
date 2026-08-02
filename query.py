@@ -68,11 +68,11 @@ if __name__ == "__main__":
     results = retriever.search(
         **search_args,
         query_image_path=None, 
-        top_k=2
+        top_k=3
     )
 
     print_results("test", results)
 
-    response = llm_service.invoke(user_query, results)
+    response = llm_service.invoke(user_query, results, session_id="test_session_001")
 
     print(response)

@@ -113,12 +113,14 @@ if prompt:
             
                 # Build the exact dictionary of arguments
                 search_args = extracted_params.to_search_kwargs()
+                qdrant_filters = search_args.pop("filters", None)
 
                 # Retrieval
                 text_results: List[RetrievedContext] = pipeline.search(
                     **search_args,
+                    filters=qdrant_filters,
                     query_image_path=temp_image_path, 
-                    top_k=2
+                    top_k=3
                 )
 
                 # Fetch the dynamic session ID for the current chat
@@ -135,7 +137,7 @@ if prompt:
                         else:
                             context.image_paths = context.image_paths[:remaining]
                             current_img_count += len(context.image_paths)
-
+                
                 # LLM Generation
                 raw_response = llm_service.invoke(
                     user_query=user_query if user_query else "Describe this image/attraction.", 
@@ -152,14 +154,10 @@ if prompt:
 
                 # Extract and format images
                 found_images = []
-                for context in text_results:
-                    if hasattr(context, 'image_paths') and context.image_paths:
-                        for img in context.image_paths:
-                            found_images.append(getattr(img, 'image_path', str(img)))
-
                 for img_path in re.findall(r'!\[.*?\]\((.*?)\)', raw_response):
-                    if img_path not in found_images:
-                        found_images.append(img_path)
+                    clean_img_path = img_path.strip()
+                    if clean_img_path not in found_images:
+                        found_images.append(clean_img_path)
 
                 clean_response = re.sub(r'!\[.*?\]\((.*?)\)', '', raw_response).strip()
 
