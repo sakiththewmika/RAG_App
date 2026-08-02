@@ -35,7 +35,9 @@ class IngestionPipeline:
                 {
                     "attraction_id": attraction_id,
                     "name": entity.name,          
-                    "category": entity.category,  
+                    "category": entity.category,
+                    "district": entity.district,
+                    "province": entity.province,
                     "text": desc,
                 }
                 for desc in text_descriptions
@@ -60,6 +62,8 @@ class IngestionPipeline:
                     "attraction_id": attraction_id,
                     "name": entity.name,
                     "category": entity.category,
+                    "district": entity.district,
+                    "province": entity.province,
                     "image_path": img_path,
                     "caption": caption,
                 }

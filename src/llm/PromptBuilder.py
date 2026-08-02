@@ -35,6 +35,8 @@ class PromptBuilder:
                       continue
                       
                   formatted_key = key.replace('_', ' ').title()
+                  if hasattr(value, "value"):
+                      value = value.value
                   header_text += f" * {formatted_key}: {value}\n"
         
         self.content_blocks.append({"type": "text", "text": header_text})

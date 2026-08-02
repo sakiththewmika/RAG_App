@@ -26,70 +26,25 @@ class LLMPaser:
         self,
         user_query: str
     ) -> SearchParameters:
-
-
         system_prompt = """
-    You are a query understanding system for a travel recommendation database.
+Extract search filters from the user query.
 
-    Your job is ONLY to extract information from the user's query.
-    Do not decide which retrieval method to use.
+Return only these fields: category, district, province, max_ticket_price, trekking_difficulty, safe_for_swimming, unesco_world_heritage, query_text.
 
-    Extract:
+Use exact enum values when possible:
+category: waterfall, national_park, historical_site, mountain, beach
+district and province: use the database names exactly
+trekking_difficulty: Easy, Moderate, Hard, Expert
 
-    1. Structured constraints:
-    - category
-    - district
-    - max_ticket_price
+Map obvious user words to the closest enum, for example:
+temple/heritage/ruins -> historical_site
+park/safari/wildlife/forest -> national_park
+falls/waterfall -> waterfall
+hike/trek/mountain -> mountain
+beach/coast -> beach
 
-    These are factual filters that will be used for database filtering.
-
-    2. Semantic query_text:
-    Extract descriptive, subjective, visual, or contextual information
-    that should be used for similarity search.
-
-    Allowed categories:
-    - waterfall
-    - beach
-    - wildlife
-    - temple
-    - historical
-    - mountain
-    - forest
-
-
-    Allowed districts:
-    - Kandy
-    - Nuwara Eliya
-    - Matale
-    - Colombo
-    - Galle
-    - Jaffna
-
-    Examples:
-    User:
-    "Ancient temples with mountain views in Kandy"
-
-    Output:
-    category: temple
-
-    district: Kandy
-
-    query_text: ancient architecture mountain views
-
-    Rules:
-
-    1. category MUST be exactly one of the allowed categories.
-    2. district MUST be exactly one of the allowed districts.
-    3. If the user mentions a category not in the list, return null.
-    4. If the user mentions a district not in the list, return null.
-    5. Never output similar names.
-    6. Never normalize locations.
-
-    Important:
-    - Do not include prices or locations inside query_text.
-    - Do not include SQL conditions inside query_text.
-    - query_text should contain only semantic meaning.
-    """
+Put only descriptive intent in query_text. If unsure, return null.
+"""
 
         messages = [
             SystemMessage(content=system_prompt),

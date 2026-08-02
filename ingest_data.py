@@ -1,13 +1,111 @@
 import os
 import json
+from enum import Enum
 from src.ingestion.pipeline import IngestionPipeline
-from src.models.entities import Attraction, Waterfall
+from src.models.entities import (
+    Attraction,
+    Beach,
+    CategoryEnum,
+    DistrictEnum,
+    DifficultyLevelEnum,
+    HistoricalSite,
+    HistoricalEraEnum,
+    Mountain,
+    NationalPark,
+    ProvinceEnum,
+    ReligiousAffiliationEnum,
+    SandTypeEnum,
+    Waterfall,
+)
 
 # Map your JSON filenames to the correct SQLAlchemy Class
 CATEGORY_MODELS = {
     "waterfalls": Waterfall,
-    # "beaches": Beach, 
+    "national_parks": NationalPark,
+    "historical_sites": HistoricalSite,
+    "mountains": Mountain,
+    "beaches": Beach,
 }
+
+
+def _coerce_enum(enum_class: type[Enum], value, *, aliases: dict[str, Enum] | None = None):
+    """Convert raw JSON values into SQLAlchemy-friendly Enum members."""
+    if value is None:
+        return None
+
+    if isinstance(value, enum_class):
+        return value
+
+    if aliases:
+        alias = aliases.get(str(value).strip().lower())
+        if alias is not None:
+            return alias
+
+    try:
+        return enum_class(value)
+    except ValueError:
+        normalized_value = str(value).strip().lower()
+
+        for member in enum_class:
+            if member.value.lower() == normalized_value or member.name.lower() == normalized_value:
+                return member
+
+    return value
+
+
+def _prepare_entity_attributes(model_class: type[Attraction], attributes: dict) -> dict:
+    """Normalize incoming JSON attributes for the target SQLAlchemy model."""
+    prepared_attributes = dict(attributes)
+
+    category_identity = getattr(model_class, "__mapper_args__", {}).get("polymorphic_identity")
+    if category_identity is not None and prepared_attributes.get("category") is None:
+        prepared_attributes["category"] = category_identity
+
+    if "district" in prepared_attributes:
+        prepared_attributes["district"] = _coerce_enum(DistrictEnum, prepared_attributes["district"])
+
+    if "province" in prepared_attributes:
+        prepared_attributes["province"] = _coerce_enum(ProvinceEnum, prepared_attributes["province"])
+
+    if "trekking_difficulty" in prepared_attributes:
+        prepared_attributes["trekking_difficulty"] = _coerce_enum(
+            DifficultyLevelEnum,
+            prepared_attributes["trekking_difficulty"],
+            aliases={
+                "easy": DifficultyLevelEnum.EASY,
+                "medium": DifficultyLevelEnum.MODERATE,
+                "moderate": DifficultyLevelEnum.MODERATE,
+                "hard": DifficultyLevelEnum.HARD,
+                "expert": DifficultyLevelEnum.EXPERT,
+            },
+        )
+
+    if "trek_difficulty" in prepared_attributes:
+        prepared_attributes["trek_difficulty"] = _coerce_enum(
+            DifficultyLevelEnum,
+            prepared_attributes["trek_difficulty"],
+            aliases={
+                "easy": DifficultyLevelEnum.EASY,
+                "medium": DifficultyLevelEnum.MODERATE,
+                "moderate": DifficultyLevelEnum.MODERATE,
+                "hard": DifficultyLevelEnum.HARD,
+                "expert": DifficultyLevelEnum.EXPERT,
+            },
+        )
+
+    if "built_era" in prepared_attributes:
+        prepared_attributes["built_era"] = _coerce_enum(HistoricalEraEnum, prepared_attributes["built_era"])
+
+    if "religious_affiliation" in prepared_attributes:
+        prepared_attributes["religious_affiliation"] = _coerce_enum(
+            ReligiousAffiliationEnum,
+            prepared_attributes["religious_affiliation"],
+        )
+
+    if "sand_type" in prepared_attributes:
+        prepared_attributes["sand_type"] = _coerce_enum(SandTypeEnum, prepared_attributes["sand_type"])
+
+    return prepared_attributes
 
 def ingest_from_json(filepath: str, ModelClass: type, pipeline: IngestionPipeline):
     """Reads a category JSON file and ingests all entries."""
@@ -46,7 +144,7 @@ def ingest_from_json(filepath: str, ModelClass: type, pipeline: IngestionPipelin
                 print(f"  Warning: Image '{img_path}' for {key} was not found on disk.")
 
         # 4. Dynamically create the SQLAlchemy Object
-        entity = ModelClass(**attributes)
+        entity = ModelClass(**_prepare_entity_attributes(ModelClass, attributes))
 
         # 5. Push to databases
         print(f"  Ingesting {entity.name} with {len(chunked_descriptions)} optimized text chunks and {len(valid_images)} images.")

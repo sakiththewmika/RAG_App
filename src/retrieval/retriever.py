@@ -3,6 +3,7 @@ from typing import Any, Dict, List, Optional
 from src.database.postgre import PostgreManager
 from src.database.qdrant import QdrantManager
 from src.embeddings.multimodal import MultimodalEmbeddings
+from src.models.entities import CategoryEnum, DistrictEnum, ProvinceEnum
 from src.models.retrieval import RetrievedContext, ScoredChunk, ScoredImage
 
 
@@ -16,6 +17,23 @@ class MultimodalRetriever:
         self.postgres = PostgreManager()
         self.qdrant = QdrantManager()
 
+    def _enum_to_value(self, value: Any) -> Any:
+        if hasattr(value, "value"):
+            return value.value
+        return value
+
+    def _normalize_record(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        normalized_record = dict(record)
+        for key in ("category", "district", "province"):
+            if key in normalized_record:
+                normalized_record[key] = self._enum_to_value(normalized_record[key])
+        return normalized_record
+
+    def _normalize_context_value(self, value: Any) -> Any:
+        if isinstance(value, (CategoryEnum, DistrictEnum, ProvinceEnum)):
+            return value.value
+        return self._enum_to_value(value)
+
     def search_structured(
         self, category: str, conditions: str, params: dict
     ) -> List[RetrievedContext]:
@@ -26,13 +44,15 @@ class MultimodalRetriever:
 
         results = []
         for row in sql_rows:
+            normalized_row = self._normalize_record(row)
             results.append(
                 RetrievedContext(
-                    attraction_id=row.get("id"),
-                    name=row.get("name", "Unknown"),
-                    category=row.get("category", category),
-                    district=row.get("district", "N/A"),
-                    structured_details=dict(row),
+                    attraction_id=normalized_row.get("id"),
+                    name=normalized_row.get("name", "Unknown"),
+                    category=self._normalize_context_value(normalized_row.get("category", category)),
+                    district=self._normalize_context_value(normalized_row.get("district", "N/A")),
+                    province=self._normalize_context_value(normalized_row.get("province")),
+                    structured_details=normalized_row,
                     text_chunks=[],
                     image_paths=[],
                     max_similarity_score=1.0,  # Factual SQL matches receive maximum score
@@ -255,6 +275,7 @@ class MultimodalRetriever:
 
         for attr_id in all_candidate_ids:
             record = sql_records_dict.get(attr_id, {})
+            normalized_record = self._normalize_record(record)
 
             # Sort and Limit the number of chunks/images to `max_chunks_per_item`
             chunks = sorted(text_by_id.get(attr_id, []), key=lambda c: c.score, reverse=True)[:max_chunks_per_item]
@@ -271,10 +292,11 @@ class MultimodalRetriever:
             retrieved_contexts.append(
                 RetrievedContext(
                     attraction_id=attr_id,
-                    name=record.get("name", "Unknown"),
-                    category=record.get("category", "attraction"),
-                    district=record.get("district", "N/A"),
-                    structured_details=record,
+                    name=normalized_record.get("name", "Unknown"),
+                    category=self._normalize_context_value(normalized_record.get("category", "attraction")),
+                    district=self._normalize_context_value(normalized_record.get("district", "N/A")),
+                    province=self._normalize_context_value(normalized_record.get("province")),
+                    structured_details=normalized_record,
                     text_chunks=chunks,
                     image_paths=images,
                     max_similarity_score=hybrid_score,
