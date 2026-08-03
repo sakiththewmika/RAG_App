@@ -4,6 +4,7 @@ channels:
   - defaults
 dependencies:
   - python=3.11
+  - sqlalchemy             # ORM used for PostgreSQL models and queries
   - psycopg2-binary          # Compiled database driver for PostgreSQL
   - pillow                   # High-performance image processing library
   - requests                 # Handling Hugging Face Inference API calls
@@ -15,3 +16,4 @@ dependencies:
     - langchain-core>=0.3.0  # Core LangChain schema architectures
     - langchain-community    # Third-party integrations for LangChain
     - langchain-groq         # To easily pipe your retrieved data into Groq LLMs
+    - streamlit==1.30.0        # For building the web interface
