@@ -69,7 +69,7 @@ for message in current_messages:
             for idx, img_path in enumerate(message["images"]):
                 if os.path.exists(img_path):
                     with cols[idx % 3]:
-                        st.image(img_path, caption=os.path.basename(img_path), width=350)
+                        st.image(img_path, caption=os.path.basename(img_path), use_container_width=True)
 
 # 2. Chat Interaction
 prompt = st.chat_input("Ask a question, search for places, or describe an attached image...", accept_file=True, file_type=["jpg", "jpeg", "png"])
@@ -175,7 +175,7 @@ if prompt:
                         clean_path = path.strip()
                         if os.path.exists(clean_path):
                             with cols[idx % 3]:
-                                st.image(clean_path, caption=os.path.basename(clean_path), width=350)
+                                st.image(clean_path, caption=os.path.basename(clean_path), use_container_width=True)
                             valid_images.append(clean_path)
 
                 # Save assistant response

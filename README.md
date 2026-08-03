@@ -14,7 +14,7 @@ Make sure you have the following installed on your machine:
 
 ### 2. Clone the repository
 ```bash
-git clone <repository-url>
+git clone https://github.com/sakiththewmika/RAG_App.git
 cd RAG_App
 ```
 
@@ -106,6 +106,6 @@ streamlit run app.py
 ## Optional verification
 You can also run a quick retrieval test:
 ```bash
-python query.py
+python query.py <user_query>
 ```
 
