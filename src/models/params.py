@@ -49,10 +49,11 @@ class SearchParameters(BaseModel):
         Combines category and semantic text into a clean string for vector embedding models.
         """
         parts = []
-        if self.category:
-            parts.append(self.category.value)
         if self.query_text:
             parts.append(self.query_text)
+
+            if self.category:
+                parts.append(self.category.value)
 
         return " ".join(parts) if parts else None
 
@@ -96,7 +97,7 @@ class SearchParameters(BaseModel):
         # 2. Specific Sub-table SQL Filters
         if self.trekking_difficulty:
             # Handles both Waterfall and Mountain subclasses
-            conditions.append("(trekking_difficulty = :diff OR trek_difficulty = :diff)")
+            conditions.append("(trekking_difficulty = :diff)")
             params["diff"] = self.trekking_difficulty.name
 
         if self.safe_for_swimming is not None:

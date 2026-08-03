@@ -80,19 +80,6 @@ def _prepare_entity_attributes(model_class: type[Attraction], attributes: dict) 
             },
         )
 
-    if "trek_difficulty" in prepared_attributes:
-        prepared_attributes["trek_difficulty"] = _coerce_enum(
-            DifficultyLevelEnum,
-            prepared_attributes["trek_difficulty"],
-            aliases={
-                "easy": DifficultyLevelEnum.EASY,
-                "medium": DifficultyLevelEnum.MODERATE,
-                "moderate": DifficultyLevelEnum.MODERATE,
-                "hard": DifficultyLevelEnum.HARD,
-                "expert": DifficultyLevelEnum.EXPERT,
-            },
-        )
-
     if "built_era" in prepared_attributes:
         prepared_attributes["built_era"] = _coerce_enum(HistoricalEraEnum, prepared_attributes["built_era"])
 

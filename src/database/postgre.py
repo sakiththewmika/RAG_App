@@ -4,7 +4,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker, scoped_session
 from dotenv import load_dotenv
 
-from src.models.entities import Base, Attraction, Waterfall
+from src.models.entities import Base, Attraction, Waterfall, HistoricalSite, NationalPark, Beach, Mountain
 
 # Load environment variables from .env
 load_dotenv()
@@ -75,19 +75,28 @@ class PostgreManager:
         finally:
             session.close()
 
-    def structured_search(self, category: str, conditions: str, params: dict) -> List[Dict[str, Any]]:
+    def structured_search(self, category: Any, conditions: str, params: dict) -> List[Dict[str, Any]]:
         """
         Retrieves factual information. 
-        Note: conditions should use named parameters (e.g., 'height > :h') and params should be a dict (e.g., {'h': 50}).
+        Note: conditions should use named parameters (e.g., 'height > :h') and params should be a dict.
         """
-        # Map category strings to their ORM classes
+        # 1. Safely normalize the category to lowercase string 
+        # (Handles 'WATERFALL', 'waterfall', or even CategoryEnum.WATERFALL)
+        category_str = str(category).lower()
+        if '.' in category_str: # In case the enum itself is passed (e.g., 'CategoryEnum.WATERFALL')
+            category_str = category_str.split('.')[-1]
+            
+        # 2. Map normalized category strings to their ORM classes
         category_models = {
             "waterfall": Waterfall,
+            "mountain": Mountain,           
+            "national_park": NationalPark,
+            "historical_site": HistoricalSite, 
+            "beach": Beach,
             "attraction": Attraction
-            # Add "beach": Beach here later
         }
         
-        model_class = category_models.get(category, Attraction)
+        model_class = category_models.get(category_str, Attraction)
         session = self.Session()
         
         try:

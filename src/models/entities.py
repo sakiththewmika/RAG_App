@@ -98,11 +98,11 @@ class Attraction(Base):
     open_to = Column(String(50))    # e.g., "17:00:00"
     
     # Updated to Enums
-    district = Column(SQLEnum(DistrictEnum), nullable=True)
+    district = Column(SQLEnum(DistrictEnum), nullable=True, index=True)
     province = Column(SQLEnum(ProvinceEnum), nullable=True)
     
     # Polymorphic Discriminator
-    category = Column(SQLEnum(CategoryEnum), nullable=False)
+    category = Column(SQLEnum(CategoryEnum), nullable=False, index=True)
 
     __mapper_args__ = {
         'polymorphic_on': category,
@@ -163,7 +163,7 @@ class Mountain(Attraction):
     elevation_meters = Column(Float, default=0.0)
     
     # Reusing the shared Trekking Difficulty Enum
-    trek_difficulty = Column(SQLEnum(DifficultyLevelEnum), default=DifficultyLevelEnum.MODERATE)
+    trekking_difficulty = Column(SQLEnum(DifficultyLevelEnum), default=DifficultyLevelEnum.MODERATE)
     requires_guide = Column(Boolean, default=False)
     estimated_trek_hours = Column(Float, default=0.0)
 
